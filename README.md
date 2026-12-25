@@ -47,3 +47,10 @@ func main(){
     event.NotifySomeOneDoSomeThing()
 }
 ```
+
+-- 注意事项
+
+- 事件数据（data）会被同一事件的所有监听器共享，监听器内只读，不要修改 data。
+- 每个发射器默认最多同时执行 64 个监听器，超出部分排队等待执行。
+- `post.assign` 的通知地址可通过环境变量 `EVENTX_POST_ASSIGN_URL` 覆盖，默认 `http://127.0.0.1:8090/api/v1/auto_assign/conversation`。
+- `InitPostEvent` 是幂等的，包初始化时已自动注册，无需在 main 中重复调用。

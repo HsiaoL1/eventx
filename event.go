@@ -8,12 +8,12 @@ import (
 	"sync/atomic"
 )
 
-// GlobalEmitter 全局事件发射器实例
-var GlobalEmitter *EventEmitter
+// defaultMaxConcurrency 单个发射器默认允许同时执行的监听器数量上限
+const defaultMaxConcurrency = 64
 
-func init() {
-	GlobalEmitter = NewEventEmitter()
-}
+// GlobalEmitter 全局事件发射器实例
+// 使用包级变量初始化，避免依赖多个 init 函数的执行顺序
+var GlobalEmitter = NewEventEmitter()
 
 // EventHandler 定义事件处理函数的类型
 type EventHandler func(data any)
@@ -31,6 +31,7 @@ type listener struct {
 type EventEmitter struct {
 	listeners map[string][]*listener
 	nextID    uint64
+	sem       chan struct{} // 限制同时执行的监听器数量
 	mu        sync.RWMutex
 }
 
@@ -38,6 +39,7 @@ type EventEmitter struct {
 func NewEventEmitter() *EventEmitter {
 	return &EventEmitter{
 		listeners: make(map[string][]*listener),
+		sem:       make(chan struct{}, defaultMaxConcurrency),
 	}
 }
 
@@ -76,6 +78,7 @@ func (e *EventEmitter) Off(event string, handler EventHandler) {
 }
 
 // Emit 触发事件
+// 注意：data 会被同一个事件的所有监听器共享，监听器内应只读取而不要修改 data，避免并发读写导致 data race
 func (e *EventEmitter) Emit(event string, data any) {
 	e.mu.RLock()
 	ls := e.listeners[event]
@@ -116,6 +119,10 @@ func (e *EventEmitter) invoke(l *listener, data any) {
 		})
 		e.mu.Unlock()
 	}
+
+	// 通过信号量限制并发执行数量，避免突发高频事件打爆下游
+	e.sem <- struct{}{}
+	defer func() { <-e.sem }()
 
 	l.handler(data)
 }

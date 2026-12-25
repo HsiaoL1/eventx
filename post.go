@@ -9,21 +9,31 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"os"
 	"sync"
 	"time"
 )
 
 const (
-	postAssignURL      = "http://127.0.0.1:8090/api/v1/auto_assign/conversation"
 	postAssignAttempts = 3 // 单次事件最多尝试次数（含首次）
 	postAssignTimeout  = 30 * time.Second
 	postAssignBackoff  = 500 * time.Millisecond
 )
 
+// PostAssignURL 接收 post.assign 事件通知的地址
+// 可在程序启动前直接修改，也可通过环境变量 EVENTX_POST_ASSIGN_URL 覆盖
+var PostAssignURL = "http://127.0.0.1:8090/api/v1/auto_assign/conversation"
+
 var (
 	postAssignOnce   sync.Once
 	postAssignClient = &http.Client{}
 )
+
+func init() {
+	if url := os.Getenv("EVENTX_POST_ASSIGN_URL"); url != "" {
+		PostAssignURL = url
+	}
+}
 
 func PostAssignEvent() {
 	// 保证监听器只注册一次，避免重复调用 InitPostEvent/PostAssignEvent 导致重复发送请求
@@ -127,7 +137,7 @@ func doPostAssign(reqBody []byte) (retryable bool, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), postAssignTimeout)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, postAssignURL, bytes.NewBuffer(reqBody))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, PostAssignURL, bytes.NewBuffer(reqBody))
 	if err != nil {
 		return false, fmt.Errorf("创建请求失败: %w", err)
 	}
